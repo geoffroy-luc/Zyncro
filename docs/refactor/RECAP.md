@@ -93,6 +93,8 @@ Scénario : un membre écrit dans Firestore avec son propre compte, hors de l'ap
 
 ### Revue du 2026-12-22 (branche `fix/abuse-guards`, release 1.2.2)
 
+Rules et functions déployées le 2026-12-22, vérifiées identiques au dépôt ; test bout en bout vert.
+
 Failles rejouées sur l'émulateur avant correction, puis fermées :
 
 | Abus | Correctif |
