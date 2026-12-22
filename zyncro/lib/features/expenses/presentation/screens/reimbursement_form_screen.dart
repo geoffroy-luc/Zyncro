@@ -7,6 +7,7 @@ import 'package:zyncro/design_system/context_extensions.dart';
 import 'package:zyncro/features/auth/presentation/providers/auth_provider.dart';
 import 'package:zyncro/features/chat/presentation/providers/messages_provider.dart';
 import 'package:zyncro/features/expenses/domain/entities/expense.dart';
+import 'package:zyncro/features/expenses/domain/services/money.dart';
 import 'package:zyncro/features/expenses/presentation/providers/expenses_provider.dart';
 import 'package:zyncro/features/groups/presentation/providers/groups_provider.dart';
 import 'package:zyncro/shared/widgets/user_avatar.dart';
@@ -54,8 +55,7 @@ class _ReimbursementFormScreenState
     super.dispose();
   }
 
-  double? _parseDouble(String input) =>
-      double.tryParse(input.replaceAll(',', '.').trim());
+  double? _parseDouble(String input) => parseAmountInput(input);
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -83,7 +83,7 @@ class _ReimbursementFormScreenState
     if (user == null || groupId == null) return;
 
     final amount = _parseDouble(_amountController.text);
-    if (amount == null || amount <= 0) return;
+    if (amount == null || !isValidEntryAmount(amount)) return;
 
     setState(() => _saving = true);
     try {
@@ -190,6 +190,9 @@ class _ReimbursementFormScreenState
                   if (v == null || v.trim().isEmpty) return 'Champ requis';
                   final p = _parseDouble(v);
                   if (p == null || p <= 0) return 'Montant invalide';
+                  if (p > maxEntryAmount) {
+                    return 'Montant trop élevé (max 999 999,99 €)';
+                  }
                   return null;
                 },
               ),

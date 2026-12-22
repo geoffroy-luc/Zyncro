@@ -59,8 +59,7 @@ abstract class _ExpenseFormScreenStateBase
   String? _paidByName;
   RecurrenceRule? _recurrence;
 
-  double? _parseDouble(String input) =>
-      double.tryParse(input.replaceAll(',', '.').trim());
+  double? _parseDouble(String input) => parseAmountInput(input);
 
   String _memberLabel(GroupMember m, String? currentUid) =>
       m.uid == currentUid ? 'Vous' : m.displayName;
@@ -223,7 +222,7 @@ class _ExpenseFormScreenState extends _ExpenseFormScreenStateBase
                   if (v == null || v.trim().isEmpty) return 'Champ requis';
                   final p = _parseDouble(v);
                   if (p == null || p <= 0) return 'Montant invalide';
-                  if (p > 999999.99) {
+                  if (p > maxEntryAmount) {
                     return 'Montant trop élevé (max 999 999,99 €)';
                   }
                   return null;

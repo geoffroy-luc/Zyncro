@@ -78,6 +78,29 @@ Aucun nouveau champ en base : les correctifs n'utilisent que des champs existant
 | Rules : un non-membre qui connaît un `groupId` peut encore s'ajouter comme simple membre | Callable en place (S3 phase 1) ; le chemin client reste ouvert pour les versions ≤ 1.1.3 | Phase 3 de `S3.md` après la hausse de `minimum_version` |
 | Partage vers Zyncro sur iOS | Inexistant (pas de Share Extension) | Feature iOS dédiée |
 
+## 4 bis. Durcissement anti-abus (2026-11-17, branche `fix/abuse-guards`)
+
+Scénario : un membre écrit dans Firestore avec son propre compte, hors de l'app (la config Firebase est publique dans l'APK), ou saisit une valeur piégée.
+
+| Abus | Correctif |
+|---|---|
+| Montant « NaN » (accepté par le formulaire) ou infini : soldes de tout l'espace en erreur ; `1e300` : débordement des entiers | Saisie : `parseAmountInput` refuse les non-finis, plafond 999 999,99 € aussi sur les remboursements. Mapper : montant inutilisable → document ignoré. `toCents` / `allocateCents` robustes. Rules : `0 < amount <= 1e9` |
+| `emoji: 0` sur le groupe : l'espace disparaît chez tous | Mappers groupe, membre et réglages tolérants (`FirestoreCodec.stringOrNull`…). Rules : types des champs du groupe, `createdAt` figé |
+| `displayName: 0` sur son doc membre : membre invisible mais lecteur | Idem, plus rules sur chaque champ du doc membre (`uid` figé, pseudo ≤ 50) |
+| Mauvais type dans `config/tabSettings` : onglets cassés chez tous | Rules par champ, mapper tolérant |
+| Messages géants, clés arbitraires | Rules : `content` ≤ 20 000, liste fermée de clés, types des champs de réponse ; composer limité à 5 000 caractères. Typing : `name`, `updatedAt` seulement |
+| Réagir / retirer en boucle : un push à chaque fois | `onMessageReaction` : 10 notifications par heure d'un membre vers un même auteur |
+
+Seules les clés **modifiées** sont contrôlées à la mise à jour : un document existant aux champs hérités reste modifiable. Tests : `firebase-tests/tests/firestore.abuse.test.mjs`, `zyncro/test/features/abuse_guards_test.dart`, `functions/test/triggers.test.ts`.
+
+**Restent ouverts** (changement de schéma ou côté serveur) :
+- **Votes et réactions** : `reactions` (emoji → liste d'uids) est réécrivable en entier par tout membre ; les rules ne savent pas vérifier « seul mon uid a changé » sans boucle. Solution : un champ par votant (`votes.{uid}`), à planifier avec S3.
+- **Messages système** forgeables par un membre (`type: 'system'`, contenu libre) : l'app (et la v1.1.3) les écrit côté client. Solution : les générer dans les triggers, puis les interdire aux clients après hausse de `minimum_version`.
+- **Citations de réponse** forgeables (`replyToContent` copié par le client) : afficher la citation à partir du message d'origine quand il est chargé.
+- **Suppression sans contrôle** des dépenses, notes et événements par tout membre, sans corbeille.
+- **Storage** : pas de quota par groupe, fichiers jamais supprimés avec leur message.
+- **Exclusion contournable** tant que `isSelfJoin` existe (S3 phase 3).
+
 ## 5. Recommandations, par priorité
 
 1. **Pousser `main`** et **publier une release** : elle apporte App Check en production, G1 et D1, et tout le refactor.

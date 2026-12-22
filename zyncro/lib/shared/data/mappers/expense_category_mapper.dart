@@ -9,10 +9,12 @@ abstract final class ExpenseCategoryFields {
 abstract final class ExpenseCategoryMapper {
   static ExpenseCategory fromFirestore(Map<String, dynamic> map) =>
       ExpenseCategory(
-        name: map[ExpenseCategoryFields.name] as String? ?? '',
-        iconKey: map[ExpenseCategoryFields.iconKey] as String? ?? 'label',
-        colorHex: map[ExpenseCategoryFields.colorHex] as String? ?? '#4F7CFF',
+        name: _str(map[ExpenseCategoryFields.name]) ?? '',
+        iconKey: _str(map[ExpenseCategoryFields.iconKey]) ?? 'label',
+        colorHex: _str(map[ExpenseCategoryFields.colorHex]) ?? '#4F7CFF',
       );
+
+  static String? _str(Object? value) => value is String ? value : null;
 
   static Map<String, dynamic> toFirestore(ExpenseCategory category) => {
     ExpenseCategoryFields.name: category.name,

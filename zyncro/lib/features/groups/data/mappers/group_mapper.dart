@@ -15,16 +15,21 @@ abstract final class GroupFields {
 
 abstract final class GroupMapper {
   static Group fromFirestore(String id, Map<String, dynamic> map) {
+    // Lecture tolérante : tout membre peut écrire le document du groupe. Un
+    // champ au mauvais type faisait échouer le mapper, et `mapDocsSafely`
+    // retirait alors l'espace de la liste de **tous** ses membres.
     return Group(
       id: id,
-      name: map[GroupFields.name] as String,
-      description: map[GroupFields.description] as String?,
-      emoji: map[GroupFields.emoji] as String?,
-      photoUrl: map[GroupFields.photoUrl] as String?,
-      memberIds: FirestoreCodec.stringList(map[GroupFields.memberIds]),
-      createdBy: map[GroupFields.createdBy] as String,
-      createdAt: FirestoreCodec.toDate(map[GroupFields.createdAt]),
-      inviteCode: map[GroupFields.inviteCode] as String?,
+      name: FirestoreCodec.stringOrNull(map[GroupFields.name]) ?? '',
+      description: FirestoreCodec.stringOrNull(map[GroupFields.description]),
+      emoji: FirestoreCodec.stringOrNull(map[GroupFields.emoji]),
+      photoUrl: FirestoreCodec.stringOrNull(map[GroupFields.photoUrl]),
+      memberIds: FirestoreCodec.lenientStringList(map[GroupFields.memberIds]),
+      createdBy: FirestoreCodec.stringOrNull(map[GroupFields.createdBy]) ?? '',
+      createdAt:
+          FirestoreCodec.dateOrNull(map[GroupFields.createdAt]) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      inviteCode: FirestoreCodec.stringOrNull(map[GroupFields.inviteCode]),
     );
   }
 

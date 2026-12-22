@@ -20,19 +20,31 @@ abstract final class GroupRoles {
 }
 
 abstract final class GroupMemberMapper {
-  static GroupMember fromFirestore(Map<String, dynamic> map) {
+  static GroupMember fromFirestore(
+    Map<String, dynamic> map, {
+    String fallbackUid = '',
+  }) {
+    // Lecture tolérante : un pseudo au mauvais type faisait ignorer le
+    // document, et le membre devenait invisible tout en gardant l'accès.
     return GroupMember(
-      uid: map[GroupMemberFields.uid] as String? ?? '',
-      displayName: map[GroupMemberFields.displayName] as String? ?? 'Membre',
-      role: map[GroupMemberFields.role] as String? ?? GroupRoles.member,
-      joinedAt: FirestoreCodec.toDateOrNull(map[GroupMemberFields.joinedAt]),
-      photoUrl: map[GroupMemberFields.photoUrl] as String?,
+      uid:
+          FirestoreCodec.stringOrNull(map[GroupMemberFields.uid]) ??
+          fallbackUid,
+      displayName:
+          FirestoreCodec.stringOrNull(map[GroupMemberFields.displayName]) ??
+          'Membre',
+      role:
+          FirestoreCodec.stringOrNull(map[GroupMemberFields.role]) ??
+          GroupRoles.member,
+      joinedAt: FirestoreCodec.dateOrNull(map[GroupMemberFields.joinedAt]),
+      photoUrl: FirestoreCodec.stringOrNull(map[GroupMemberFields.photoUrl]),
       showProfilePhoto:
-          map[GroupMemberFields.showProfilePhoto] as bool? ?? true,
-      lastReadMessageId: map[GroupMemberFields.lastReadMessageId] as String?,
-      lastReadAt: FirestoreCodec.toDateOrNull(
-        map[GroupMemberFields.lastReadAt],
+          FirestoreCodec.boolOrNull(map[GroupMemberFields.showProfilePhoto]) ??
+          true,
+      lastReadMessageId: FirestoreCodec.stringOrNull(
+        map[GroupMemberFields.lastReadMessageId],
       ),
+      lastReadAt: FirestoreCodec.dateOrNull(map[GroupMemberFields.lastReadAt]),
     );
   }
 }

@@ -37,6 +37,41 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
+    // Clés à valider : toutes à la création, seulement les modifiées à la mise
+    // à jour (un document existant aux champs hérités reste modifiable).
+    function keysToCheck() {
+      return resource == null
+        ? request.resource.data.keys()
+        : changedKeys();
+    }
+
+    // ── Types des champs optionnels ─────────────────────────────────────────
+    // Un champ absent (ou supprimé par FieldValue.delete()) vaut null. Ces
+    // contrôles empêchent un membre d'écrire, hors de l'app, une valeur au
+    // mauvais type qui ferait échouer la lecture chez tous les membres.
+    function optString(data, key, maxLen) {
+      return data.get(key, null) == null
+        || (data.get(key, null) is string && data.get(key, '').size() <= maxLen);
+    }
+
+    function optBool(data, key) {
+      return data.get(key, null) == null || data.get(key, null) is bool;
+    }
+
+    function optTimestamp(data, key) {
+      return data.get(key, null) == null || data.get(key, null) is timestamp;
+    }
+
+    function optList(data, key, maxSize) {
+      return data.get(key, null) == null
+        || (data.get(key, null) is list && data.get(key, []).size() <= maxSize);
+    }
+
+    function optMap(data, key, maxSize) {
+      return data.get(key, null) == null
+        || (data.get(key, null) is map && data.get(key, {}).size() <= maxSize);
+    }
+
     // ── App config (version check) ──────────────────────────────────────────
     // Public read so the update check works before authentication.
     // Write is restricted to Admin SDK only (no client write allowed).
@@ -125,6 +160,17 @@ service cloud.firestore {
                   && uid() in resource.data.memberIds));
       }
 
+      // Champs d'affichage du groupe : un mauvais type retirait l'espace de la
+      // liste de tous ses membres. `createdAt` ne change jamais.
+      function validGroupFields() {
+        let data = request.resource.data;
+        let keys = keysToCheck();
+        return (resource == null || !('createdAt' in keys))
+          && (!('emoji' in keys) || optString(data, 'emoji', 32))
+          && (!('photoUrl' in keys) || optString(data, 'photoUrl', 2048))
+          && (!('inviteCode' in keys) || optString(data, 'inviteCode', 16));
+      }
+
       // Read: user must be a member
       allow read: if isSignedIn() && uid() in resource.data.memberIds;
 
@@ -137,9 +183,12 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 30
         && (request.resource.data.description == null
             || (request.resource.data.description is string
-                && request.resource.data.description.size() <= 150));
+                && request.resource.data.description.size() <= 150))
+        && request.resource.data.createdAt is timestamp
+        && validGroupFields();
 
       allow update: if validNameAndDescription()
+        && validGroupFields()
         && ((isGroupMember(groupId)
               && validMemberIdsChangeByMember()
               && validOwnershipChange())
@@ -159,6 +208,23 @@ service cloud.firestore {
                 && getAfter(groupPath(groupId)).data.createdBy == uid());
         }
 
+        // Types des champs du document membre : un pseudo au mauvais type
+        // rendait le membre invisible (ignoré à la lecture) tout en lui
+        // laissant l'accès. `uid` ne change jamais.
+        function validMemberFields() {
+          let data = request.resource.data;
+          let keys = keysToCheck();
+          return (resource == null || !('uid' in keys))
+            && (!('displayName' in keys)
+                || (data.displayName is string && data.displayName.size() <= 50))
+            && (!('role' in keys) || data.get('role', '') in ['owner', 'member'])
+            && (!('photoUrl' in keys) || optString(data, 'photoUrl', 2048))
+            && (!('showProfilePhoto' in keys) || optBool(data, 'showProfilePhoto'))
+            && (!('lastReadMessageId' in keys) || optString(data, 'lastReadMessageId', 1500))
+            && (!('lastReadAt' in keys) || optTimestamp(data, 'lastReadAt'))
+            && (!('joinedAt' in keys) || optTimestamp(data, 'joinedAt'));
+        }
+
         allow read: if isGroupMember(groupId);
 
         // create : uniquement son propre doc, et seulement si l'on figure dans
@@ -167,11 +233,13 @@ service cloud.firestore {
           && uid() == memberId
           && request.resource.data.uid == memberId
           && uid() in getAfter(groupPath(groupId)).data.memberIds
-          && validRoleOnCreate();
+          && validRoleOnCreate()
+          && validMemberFields();
 
         // update : son propre doc sans auto-promotion (le rôle ne peut que
         // redevenir 'member'), ou n'importe quel doc par le propriétaire.
         allow update: if isGroupMember(groupId)
+          && validMemberFields()
           && ((uid() == memberId
                 && (!('role' in changedKeys())
                     || request.resource.data.role == 'member'))
@@ -188,13 +256,29 @@ service cloud.firestore {
       // ── Messages ──────────────────────────────────────────────────────────
       match /messages/{messageId} {
 
+        // 20 000 caractères : un texte saisi est limité à 5 000 dans l'app, le
+        // reste laisse de la marge au JSON des médias, albums et sondages.
+        function validContent(data) {
+          return data.content is string && data.content.size() <= 20000;
+        }
+
         function validNewMessage() {
           let data = request.resource.data;
           return data.senderId == uid()
             && data.groupId == groupId
             && data.type in ['text', 'system', 'image', 'file', 'poll', 'audio']
-            && data.content is string
-            && data.timestamp is timestamp;
+            && validContent(data)
+            && data.timestamp is timestamp
+            && data.keys().hasOnly(['groupId', 'senderId', 'senderName', 'content',
+                'type', 'timestamp', 'editedAt', 'reactions', 'replyToId',
+                'replyToSenderName', 'replyToContent', 'notifScreen'])
+            && optString(data, 'senderName', 100)
+            && optString(data, 'replyToId', 1500)
+            && optString(data, 'replyToSenderName', 100)
+            && optString(data, 'replyToContent', 20000)
+            && optString(data, 'notifScreen', 32)
+            && optTimestamp(data, 'editedAt')
+            && optMap(data, 'reactions', 60);
         }
 
         allow read: if isGroupMember(groupId);
@@ -202,6 +286,9 @@ service cloud.firestore {
         // L'expéditeur édite son message / sondage ; tout membre réagit et vote
         // (votes = reactions).
         allow update: if isGroupMember(groupId)
+          && (!('content' in changedKeys()) || validContent(request.resource.data))
+          && (!('editedAt' in changedKeys()) || optTimestamp(request.resource.data, 'editedAt'))
+          && (!('reactions' in changedKeys()) || optMap(request.resource.data, 'reactions', 60))
           && ((resource.data.senderId == uid()
                 && changedKeys().hasOnly(['content', 'editedAt', 'reactions']))
               || changedKeys().hasOnly(['reactions']));
@@ -212,7 +299,10 @@ service cloud.firestore {
       // ── Typing indicators ─────────────────────────────────────────────────
       match /typing/{typingUserId} {
         allow read:  if isGroupMember(groupId);
-        allow write: if isSignedIn() && uid() == typingUserId;
+        allow write: if isSignedIn() && uid() == typingUserId
+          && (request.resource == null
+              || (request.resource.data.keys().hasOnly(['name', 'updatedAt'])
+                  && optString(request.resource.data, 'name', 100)));
       }
 
       // ── Validation commune des documents métier ───────────────────────────
@@ -232,8 +322,13 @@ service cloud.firestore {
       match /expenses/{expenseId} {
         function validExpense() {
           let data = request.resource.data;
+          // NaN échoue aux deux comparaisons ; l'infini à la seconde. Un tel
+          // montant faisait planter les soldes de tout l'espace.
           return data.title is string
             && data.amount is number
+            && data.amount > 0
+            && data.amount <= 1000000000
+            && optMap(data, 'splitAmounts', 500)
             && data.paidBy is string
             && data.splitWith is list
             && data.date is timestamp
@@ -282,8 +377,43 @@ service cloud.firestore {
 
       // ── Tab settings ──────────────────────────────────────────────────────
       match /config/{configId} {
+        // Réglages partagés : un mauvais type cassait les onglets de tous les
+        // membres. Seules les clés modifiées sont contrôlées.
+        function validTabSettings() {
+          let data = request.resource.data;
+          let keys = keysToCheck();
+          return (!('customColors' in keys) || optList(data, 'customColors', 200))
+            && (!('hiddenBaseColors' in keys) || optList(data, 'hiddenBaseColors', 200))
+            && (!('homeThemeColor' in keys) || optString(data, 'homeThemeColor', 32))
+            && (!('calendarThemeColor' in keys) || optString(data, 'calendarThemeColor', 32))
+            && (!('notesThemeColor' in keys) || optString(data, 'notesThemeColor', 32))
+            && (!('expensesThemeColor' in keys) || optString(data, 'expensesThemeColor', 32))
+            && (!('chatThemeColor' in keys) || optString(data, 'chatThemeColor', 32))
+            && (!('chatBackgroundType' in keys) || optString(data, 'chatBackgroundType', 32))
+            && (!('chatBackgroundValue' in keys) || optString(data, 'chatBackgroundValue', 2048))
+            && (!('expensesCurrency' in keys) || optString(data, 'expensesCurrency', 8))
+            && (!('expensesCategories' in keys) || optList(data, 'expensesCategories', 200))
+            && (!('expensesCustomCategories' in keys) || optList(data, 'expensesCustomCategories', 200))
+            && (!('calendarDisplayMode' in keys) || optString(data, 'calendarDisplayMode', 32))
+            && (!('calendarCustomCategories' in keys) || optList(data, 'calendarCustomCategories', 200))
+            && (!('homePhotoUrl' in keys) || optString(data, 'homePhotoUrl', 2048))
+            && (!('calendarFilters' in keys) || validCalendarFilters(data));
+        }
+
+        function validCalendarFilters(data) {
+          let f = data.get('calendarFilters', null);
+          return f == null
+            || (f is map
+                && optList(f, 'participantIds', 500)
+                && optBool(f, 'recurrenceOnly')
+                && optString(f, 'category', 100));
+        }
+
         allow read:  if isGroupMember(groupId);
-        allow write: if isGroupMember(groupId) && configId == 'tabSettings';
+        allow create, update: if isGroupMember(groupId)
+          && configId == 'tabSettings'
+          && validTabSettings();
+        allow delete: if isGroupMember(groupId) && configId == 'tabSettings';
       }
     }
   }

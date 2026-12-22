@@ -127,7 +127,8 @@ class FirestoreGroupsRepository implements GroupsRepository {
         .map(
           (snap) => mapDocsSafely(
             snap.docs,
-            (_, data) => GroupMemberMapper.fromFirestore(data),
+            (id, data) =>
+                GroupMemberMapper.fromFirestore(data, fallbackUid: id),
             label: 'watchMembers',
           ),
         )

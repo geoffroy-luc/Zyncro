@@ -31,37 +31,40 @@ abstract final class TabSettingsFields {
 }
 
 abstract final class TabSettingsMapper {
+  /// Lecture **tolérante** : ce document unique est modifiable par tout
+  /// membre et ne passe pas par `mapDocsSafely`. Une valeur au mauvais type
+  /// faisait échouer le stream des réglages et cassait les onglets de tout
+  /// l'espace ; elle est désormais remplacée par sa valeur par défaut.
   static TabSettings fromFirestore(Map<String, dynamic> map) {
+    String? str(String key) => FirestoreCodec.stringOrNull(map[key]);
+    List<String> strings(String key) =>
+        FirestoreCodec.lenientStringList(map[key]);
+    final rawCategories = map[TabSettingsFields.expensesCategories];
+    final filters = FirestoreCodec.mapOrNull(
+      map[TabSettingsFields.calendarFilters],
+    );
     return TabSettings(
-      customColors: FirestoreCodec.stringList(
-        map[TabSettingsFields.customColors],
-      ),
-      hiddenBaseColors: FirestoreCodec.stringList(
-        map[TabSettingsFields.hiddenBaseColors],
-      ),
-      homeThemeColor: map[TabSettingsFields.homeThemeColor] as String?,
-      calendarThemeColor: map[TabSettingsFields.calendarThemeColor] as String?,
-      notesThemeColor: map[TabSettingsFields.notesThemeColor] as String?,
-      expensesThemeColor: map[TabSettingsFields.expensesThemeColor] as String?,
-      chatThemeColor: map[TabSettingsFields.chatThemeColor] as String?,
-      chatBackgroundType: map[TabSettingsFields.chatBackgroundType] as String?,
-      chatBackgroundValue:
-          map[TabSettingsFields.chatBackgroundValue] as String?,
-      expensesCurrency:
-          (map[TabSettingsFields.expensesCurrency] as String?) ?? 'EUR',
-      expensesCategories: map[TabSettingsFields.expensesCategories] != null
-          ? (map[TabSettingsFields.expensesCategories] as List<dynamic>)
-                .map(
-                  (e) => ExpenseCategoryMapper.fromFirestore(
-                    Map<String, dynamic>.from(e as Map<dynamic, dynamic>),
+      customColors: strings(TabSettingsFields.customColors),
+      hiddenBaseColors: strings(TabSettingsFields.hiddenBaseColors),
+      homeThemeColor: str(TabSettingsFields.homeThemeColor),
+      calendarThemeColor: str(TabSettingsFields.calendarThemeColor),
+      notesThemeColor: str(TabSettingsFields.notesThemeColor),
+      expensesThemeColor: str(TabSettingsFields.expensesThemeColor),
+      chatThemeColor: str(TabSettingsFields.chatThemeColor),
+      chatBackgroundType: str(TabSettingsFields.chatBackgroundType),
+      chatBackgroundValue: str(TabSettingsFields.chatBackgroundValue),
+      expensesCurrency: str(TabSettingsFields.expensesCurrency) ?? 'EUR',
+      expensesCategories: rawCategories is List
+          ? [
+              for (final e in rawCategories)
+                if (e is Map)
+                  ExpenseCategoryMapper.fromFirestore(
+                    Map<String, dynamic>.from(e),
                   ),
-                )
-                .toList()
+            ]
           : [
               ...defaultExpenseCategories,
-              ...FirestoreCodec.stringList(
-                map[TabSettingsFields.legacyExpensesCustomCategories],
-              ).map(
+              ...strings(TabSettingsFields.legacyExpensesCustomCategories).map(
                 (name) => ExpenseCategory(
                   name: name,
                   iconKey: 'label',
@@ -69,19 +72,14 @@ abstract final class TabSettingsMapper {
                 ),
               ),
             ],
-      calendarDisplayMode:
-          (map[TabSettingsFields.calendarDisplayMode] as String?) ?? 'band',
-      calendarCustomCategories: FirestoreCodec.stringList(
-        map[TabSettingsFields.calendarCustomCategories],
+      calendarDisplayMode: str(TabSettingsFields.calendarDisplayMode) ?? 'band',
+      calendarCustomCategories: strings(
+        TabSettingsFields.calendarCustomCategories,
       ),
-      calendarFilters: map[TabSettingsFields.calendarFilters] != null
-          ? calendarFiltersFromFirestore(
-              Map<String, dynamic>.from(
-                map[TabSettingsFields.calendarFilters] as Map<dynamic, dynamic>,
-              ),
-            )
+      calendarFilters: filters != null
+          ? calendarFiltersFromFirestore(filters)
           : const CalendarFilters(),
-      homePhotoUrl: map[TabSettingsFields.homePhotoUrl] as String?,
+      homePhotoUrl: str(TabSettingsFields.homePhotoUrl),
     );
   }
 
@@ -111,12 +109,17 @@ abstract final class TabSettingsMapper {
     Map<String, dynamic> map,
   ) {
     return CalendarFilters(
-      participantIds: FirestoreCodec.stringList(
+      participantIds: FirestoreCodec.lenientStringList(
         map[TabSettingsFields.filterParticipantIds],
       ),
       recurrenceOnly:
-          (map[TabSettingsFields.filterRecurrenceOnly] as bool?) ?? false,
-      category: map[TabSettingsFields.filterCategory] as String?,
+          FirestoreCodec.boolOrNull(
+            map[TabSettingsFields.filterRecurrenceOnly],
+          ) ??
+          false,
+      category: FirestoreCodec.stringOrNull(
+        map[TabSettingsFields.filterCategory],
+      ),
     );
   }
 

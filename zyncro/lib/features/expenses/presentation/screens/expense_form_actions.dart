@@ -21,7 +21,7 @@ mixin _ExpenseFormActions on _ExpenseFormScreenStateBase {
     if (user == null || groupId == null) return;
 
     final amount = _parseDouble(_amountController.text);
-    if (amount == null || amount <= 0) return;
+    if (amount == null || !isValidEntryAmount(amount)) return;
 
     _ensureSplitControllers(members);
     setState(() {

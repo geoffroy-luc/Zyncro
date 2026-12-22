@@ -319,6 +319,9 @@ mixin _ChatScreenSections
                       ),
                       maxLines: 4,
                       minLines: 1,
+                      inputFormatters: [
+                        LengthLimitingTextInputFormatter(maxTextMessageLength),
+                      ],
                       style: TextStyle(
                         color: context.colors.textPrimary,
                         fontSize: 14,

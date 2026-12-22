@@ -1,4 +1,5 @@
 import 'package:zyncro/features/expenses/domain/entities/expense.dart';
+import 'package:zyncro/features/expenses/domain/services/money.dart';
 import 'package:zyncro/shared/data/mappers/firestore_codec.dart';
 import 'package:zyncro/shared/data/mappers/recurrence_rule_mapper.dart';
 
@@ -24,11 +25,22 @@ abstract final class ExpenseFields {
 
 abstract final class ExpenseMapper {
   static Expense fromFirestore(String id, Map<String, dynamic> map) {
+    final amount = (map[ExpenseFields.amount] as num).toDouble();
+    // NaN, infini ou montant absurde (écrit hors de l'app) : le document est
+    // rejeté, `mapDocsSafely` l'ignore. Sinon `toCents` ferait planter les
+    // soldes de tout l'espace.
+    if (!isUsableStoredAmount(amount)) {
+      throw ArgumentError.value(
+        amount,
+        ExpenseFields.amount,
+        'montant invalide',
+      );
+    }
     return Expense(
       id: id,
       groupId: map[ExpenseFields.groupId] as String,
       title: map[ExpenseFields.title] as String,
-      amount: (map[ExpenseFields.amount] as num).toDouble(),
+      amount: amount,
       paidBy: map[ExpenseFields.paidBy] as String,
       paidByName:
           map[ExpenseFields.paidByName] as String? ??
@@ -47,11 +59,14 @@ abstract final class ExpenseMapper {
       ),
       splitAmounts: map[ExpenseFields.splitAmounts] == null
           ? null
-          : Map<String, double>.from(
-              (map[ExpenseFields.splitAmounts] as Map<String, dynamic>).map(
-                (k, v) => MapEntry(k, (v as num).toDouble()),
-              ),
-            ),
+          : {
+              for (final e
+                  in (map[ExpenseFields.splitAmounts] as Map<String, dynamic>)
+                      .entries)
+                if (e.value is num &&
+                    isUsableStoredAmount((e.value as num).toDouble()))
+                  e.key: (e.value as num).toDouble(),
+            },
       updatedBy: map[ExpenseFields.updatedBy] as String?,
       recurrence: map[ExpenseFields.recurrence] != null
           ? RecurrenceRuleMapper.fromFirestore(

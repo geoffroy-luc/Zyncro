@@ -81,6 +81,22 @@ describe("onMessageReaction", () => {
     );
     expect(sent).toEqual([]);
   });
+  it("réagir en boucle : au plus 10 notifications par heure vers un même auteur", async () => {
+    for (let i = 0; i < 15; i++) {
+      await run(
+        fns.onMessageReaction,
+        updated(p, { senderId: "alice", reactions: {} }, { senderId: "alice", reactions: { "❤️": ["bob"] } }),
+      );
+    }
+    expect(sent).toHaveLength(10);
+    // Un autre membre garde son propre quota.
+    store.set("groups/g1/members/carol", { displayName: "Carol" });
+    await run(
+      fns.onMessageReaction,
+      updated(p, { senderId: "alice", reactions: {} }, { senderId: "alice", reactions: { "❤️": ["carol"] } }),
+    );
+    expect(sent).toHaveLength(11);
+  });
   it("retrait de réaction : rien", async () => {
     await run(
       fns.onMessageReaction,

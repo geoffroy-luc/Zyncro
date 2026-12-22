@@ -1,3 +1,8 @@
+/// Longueur maximale d'un message texte saisi (le composer tronque au-delà).
+/// Les rules Firestore bornent `content` à 20 000 caractères : marge pour le
+/// JSON des médias, albums et sondages.
+const maxTextMessageLength = 5000;
+
 enum MessageType { text, system, image, file, poll, audio }
 
 class Message {
