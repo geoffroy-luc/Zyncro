@@ -227,6 +227,36 @@ describe("groupes", () => {
     });
     expect(sent).toHaveLength(1);
   });
+  describe("onMemberRemoved : code d'invitation", () => {
+    const removeCarol = (authId: string) =>
+      run(fns.onMemberRemoved, {
+        ...created({ groupId: "g1", userId: "carol" }, {}),
+        authType: "unknown",
+        authId,
+      });
+    beforeEach(() => {
+      store.set("groups/g1", { name: "Famille", emoji: "🏠", memberIds: ["alice", "bob"], inviteCode: "ABC234" });
+      store.set("invite_codes/ABC234", { groupId: "g1", groupName: "Famille", groupEmoji: "🏠" });
+    });
+
+    it("exclusion : l'ancien code est remplacé, même si l'exclu n'a pas de token", async () => {
+      await removeCarol("alice");
+      const code = store.get("groups/g1")?.inviteCode as string;
+      expect(code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+      expect(code).not.toBe("ABC234");
+      expect(store.has("invite_codes/ABC234")).toBe(false);
+      expect(store.get(`invite_codes/${code}`)).toEqual({ groupId: "g1", groupName: "Famille", groupEmoji: "🏠" });
+    });
+    it("départ volontaire : le code ne change pas", async () => {
+      await removeCarol("carol");
+      expect(store.get("groups/g1")?.inviteCode).toBe("ABC234");
+    });
+    it("le code d'un autre groupe n'est jamais supprimé", async () => {
+      store.set("invite_codes/ABC234", { groupId: "autre" });
+      await removeCarol("alice");
+      expect(store.get("invite_codes/ABC234")).toEqual({ groupId: "autre" });
+    });
+  });
   it("BUG G7 corrigé : purge après suppression du groupe → rien", async () => {
     store.delete("groups/g1");
     await run(fns.onMemberRemoved, {

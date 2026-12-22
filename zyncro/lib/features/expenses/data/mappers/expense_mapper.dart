@@ -45,7 +45,7 @@ abstract final class ExpenseMapper {
       paidByName:
           map[ExpenseFields.paidByName] as String? ??
           map[ExpenseFields.paidBy] as String,
-      splitWith: FirestoreCodec.stringList(map[ExpenseFields.splitWith]),
+      splitWith: FirestoreCodec.lenientStringList(map[ExpenseFields.splitWith]),
       settled: map[ExpenseFields.settled] as bool? ?? false,
       category: map[ExpenseFields.category] as String?,
       date: FirestoreCodec.toDate(map[ExpenseFields.date]),

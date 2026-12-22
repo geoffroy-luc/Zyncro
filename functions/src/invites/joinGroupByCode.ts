@@ -3,6 +3,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { FieldValue } from "firebase-admin/firestore";
 import { db } from "../shared/firebase";
 import { asString } from "../shared/guards";
+import { isCurrentInviteCode } from "../shared/inviteCodes";
 import { paths } from "../shared/paths";
 import { consumeAttempt } from "../shared/rateLimit";
 
@@ -14,7 +15,7 @@ import { consumeAttempt } from "../shared/rateLimit";
  *  l'auto-ajout client (S3, phase 3) : seul ce code, après vérification du
  *  code d'invitation, ajoutera un membre.
  *
- *  - Code inconnu ou espace supprimé → `{ groupId: null }` (le client
+ *  - Code inconnu, périmé (ce n'est plus celui du groupe) ou espace supprimé → `{ groupId: null }` (le client
  *    affiche « code invalide », comme avant).
  *  - Déjà membre → rien n'est écrit (BUG G5), pas de message d'arrivée.
  *  - Sinon : `memberIds`, document membre (`role: member`) et message
@@ -76,6 +77,11 @@ export const joinGroupByCode = onCall<JoinRequest | null, Promise<JoinResult>>(
 
     const memberRef = db().doc(paths.member(groupId, uid));
     if ((await memberRef.get()).exists) return { groupId, alreadyMember: true };
+
+    if (!isCurrentInviteCode(groupDoc.data(), code)) {
+      logger.info("[joinGroupByCode] code périmé", { groupId });
+      return { groupId: null, alreadyMember: false };
+    }
 
     const batch = db().batch();
     batch.update(groupRef, { memberIds: FieldValue.arrayUnion(uid) });

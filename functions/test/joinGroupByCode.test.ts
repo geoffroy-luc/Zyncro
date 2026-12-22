@@ -15,7 +15,7 @@ const join = (uid: string | undefined, data: unknown) =>
 beforeEach(() => {
   reset();
   store.set("invite_codes/ABC123", { groupId: "g1", groupName: "Famille" });
-  store.set("groups/g1", { name: "Famille", memberIds: ["owner"] });
+  store.set("groups/g1", { name: "Famille", memberIds: ["owner"], inviteCode: "ABC123" });
   store.set("groups/g1/members/owner", { uid: "owner", role: "owner", displayName: "Chef" });
 });
 
@@ -58,6 +58,13 @@ describe("joinGroupByCode", () => {
     expect(await join("bob", { code: "ZZZ999", displayName: "Bob" })).toEqual({ groupId: null, alreadyMember: false });
     store.delete("groups/g1");
     expect(await join("bob", { code: "ABC123", displayName: "Bob" })).toEqual({ groupId: null, alreadyMember: false });
+  });
+
+  it("code périmé ou créé en cachette (pas le code actuel) → refusé", async () => {
+    store.set("invite_codes/H1DDEN", { groupId: "g1", groupName: "Famille" });
+    expect(await join("bob", { code: "H1DDEN", displayName: "Bob" })).toEqual({ groupId: null, alreadyMember: false });
+    expect(store.get("groups/g1")?.memberIds).toEqual(["owner"]);
+    expect(store.has("groups/g1/members/bob")).toBe(false);
   });
 
   it("photo masquée : photoUrl non enregistrée", async () => {

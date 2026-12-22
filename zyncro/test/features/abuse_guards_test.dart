@@ -2,11 +2,13 @@
 // saisies piégées : aucune ne doit faire planter un écran partagé.
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zyncro/features/calendar/data/mappers/event_mapper.dart';
 import 'package:zyncro/features/expenses/data/mappers/expense_mapper.dart';
 import 'package:zyncro/features/expenses/domain/services/balance_calculator.dart';
 import 'package:zyncro/features/expenses/domain/services/money.dart';
 import 'package:zyncro/features/groups/data/mappers/group_mapper.dart';
 import 'package:zyncro/features/groups/data/mappers/group_member_mapper.dart';
+import 'package:zyncro/features/notes/data/mappers/note_mapper.dart';
 import 'package:zyncro/features/settings/data/mappers/tab_settings_mapper.dart';
 
 Map<String, dynamic> _expense({Object? amount = 42.5, Object? split}) => {
@@ -138,6 +140,49 @@ void main() {
       expect(s.calendarFilters.recurrenceOnly, isFalse);
       expect(s.calendarFilters.category, isNull);
       expect(s.calendarDisplayMode, 'band');
+    });
+  });
+
+  group('éléments piégés dans une liste (non contrôlables par les rules)', () {
+    final date = Timestamp.fromMillisecondsSinceEpoch(0);
+
+    test('checklist : la note reste lisible, seul l’élément est ignoré', () {
+      final note = NoteMapper.fromFirestore('n1', {
+        'groupId': 'g1',
+        'title': 'Liste',
+        'content': '',
+        'isChecklist': true,
+        'checklist': [
+          {'text': 'Pain', 'done': true},
+          'x',
+          {'text': 5, 'done': 'oui'},
+        ],
+        'createdBy': 'alice',
+        'createdAt': date,
+        'updatedAt': date,
+      });
+      expect(note.checklist.map((i) => (i.text, i.done)), [
+        ('Pain', true),
+        ('', false),
+      ]);
+    });
+
+    test('participants d’un événement et répartition d’une dépense', () {
+      final event = EventMapper.fromFirestore('e1', {
+        'groupId': 'g1',
+        'title': 'Dîner',
+        'startDate': date,
+        'createdBy': 'alice',
+        'createdAt': date,
+        'participantIds': ['alice', 3, null],
+      });
+      expect(event.participantIds, ['alice']);
+
+      final expense = ExpenseMapper.fromFirestore('d1', {
+        ..._expense(split: {'alice': 42.5}),
+        'splitWith': ['alice', 3],
+      });
+      expect(expense.splitWith, ['alice']);
     });
   });
 }

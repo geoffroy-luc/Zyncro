@@ -91,6 +91,18 @@ Scénario : un membre écrit dans Firestore avec son propre compte, hors de l'ap
 | Messages géants, clés arbitraires | Rules : `content` ≤ 20 000, liste fermée de clés, types des champs de réponse ; composer limité à 5 000 caractères. Typing : `name`, `updatedAt` seulement |
 | Réagir / retirer en boucle : un push à chaque fois | `onMessageReaction` : 10 notifications par heure d'un membre vers un même auteur |
 
+### Revue du 2026-12-22 (branche `fix/abuse-guards`, release 1.2.2)
+
+Failles rejouées sur l'émulateur avant correction, puis fermées :
+
+| Abus | Correctif |
+|---|---|
+| Un membre crée un second `invite_codes/{code}` vers le groupe et revient avec après son exclusion | Rules : le code créé doit être `group.inviteCode` après le batch. `joinGroupByCode` et `getInvitePreview` refusent un code qui n'est plus celui du groupe |
+| Un exclu revient avec l'ancien code | `onMemberRemoved` remplace le code à chaque exclusion (pas lors d'un départ volontaire) |
+| `category: 0`, `splitType: 'zzz'`… : dépense, note ou événement illisible, donc ignoré (suppression déguisée) | Rules : type des champs facultatifs modifiés. Mappers : éléments invalides d'une liste ignorés |
+| `joinedAt` réécrit pour hériter d'un groupe | Rules : seule l'heure du serveur est acceptée |
+| Dépendances des functions (3 critiques, 8 hautes) | `npm audit fix`. Restent 9 modérées : `firebase-admin` 14, version majeure |
+
 Seules les clés **modifiées** sont contrôlées à la mise à jour : un document existant aux champs hérités reste modifiable. Tests : `firebase-tests/tests/firestore.abuse.test.mjs`, `zyncro/test/features/abuse_guards_test.dart`, `functions/test/triggers.test.ts`.
 
 **Restent ouverts** (changement de schéma ou côté serveur) :

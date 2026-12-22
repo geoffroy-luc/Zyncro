@@ -1,9 +1,12 @@
+import { logger } from "firebase-functions/v2";
 import { onDocumentDeletedWithAuthContext } from "firebase-functions/v2/firestore";
 import { admin, db } from "../shared/firebase";
 import { asString } from "../shared/guards";
+import { rotateInviteCode } from "../shared/inviteCodes";
 import { paths } from "../shared/paths";
 
-/** Notifie un membre quand il est retiré d'un groupe.
+/** Quand un membre est retiré d'un groupe : remplace le code d'invitation
+ *  (sinon il revenait avec l'ancien), puis notifie le membre.
  *  - BUG G8 corrigé : rien quand on quitte soi-même le groupe (l'auteur de
  *    la suppression est le membre lui-même) ;
  *  - BUG G7 corrigé : rien pendant la purge qui suit la suppression du
@@ -17,6 +20,13 @@ export const onMemberRemoved = onDocumentDeletedWithAuthContext(
 
     const groupDoc = await db().doc(paths.group(groupId)).get();
     if (!groupDoc.exists) return;
+
+    try {
+      await rotateInviteCode(groupId);
+    } catch (error) {
+      // La notification part quand même ; le propriétaire peut régénérer.
+      logger.error("[onMemberRemoved] code d'invitation non remplacé", { groupId, error });
+    }
 
     const userDoc = await db().doc(paths.user(userId)).get();
     const token = asString(userDoc.data()?.fcmToken);

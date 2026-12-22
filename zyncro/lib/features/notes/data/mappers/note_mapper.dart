@@ -31,9 +31,8 @@ abstract final class NoteMapper {
       isChecklist: map[NoteFields.isChecklist] as bool? ?? false,
       checklist:
           rawChecklist
-              ?.map(
-                (e) => checklistItemFromFirestore(e as Map<String, dynamic>),
-              )
+              ?.whereType<Map<String, dynamic>>()
+              .map(checklistItemFromFirestore)
               .toList() ??
           [],
       createdBy: map[NoteFields.createdBy] as String,
@@ -57,10 +56,12 @@ abstract final class NoteMapper {
     if (note.updatedBy != null) NoteFields.updatedBy: note.updatedBy,
   };
 
+  /// Lecture tolérante : les rules ne peuvent pas contrôler chaque élément de
+  /// la liste, un seul élément piégé masquait la note chez tous les membres.
   static ChecklistItem checklistItemFromFirestore(Map<String, dynamic> map) =>
       ChecklistItem(
-        text: map[NoteFields.itemText] as String,
-        done: map[NoteFields.itemDone] as bool? ?? false,
+        text: FirestoreCodec.stringOrNull(map[NoteFields.itemText]) ?? '',
+        done: FirestoreCodec.boolOrNull(map[NoteFields.itemDone]) ?? false,
       );
 
   static Map<String, dynamic> checklistItemToFirestore(ChecklistItem item) => {

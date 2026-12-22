@@ -15,7 +15,7 @@ beforeEach(() => {
   reset();
   // Code créé quand l'espace s'appelait « Ancien nom », puis renommé.
   store.set("invite_codes/ABC123", { groupId: "g1", groupName: "Ancien nom", groupEmoji: "🏠" });
-  store.set("groups/g1", { name: "Famille Martin", emoji: "🌳", memberIds: ["owner"] });
+  store.set("groups/g1", { name: "Famille Martin", emoji: "🌳", memberIds: ["owner"], inviteCode: "ABC123" });
 });
 
 describe("getInvitePreview", () => {
@@ -29,12 +29,18 @@ describe("getInvitePreview", () => {
 
   it("ancien code sans nom : le nom de l'espace est quand même renvoyé", async () => {
     store.set("invite_codes/OLD999", { groupId: "g1" });
+    store.set("groups/g1", { name: "Famille Martin", memberIds: ["owner"], inviteCode: "OLD999" });
     expect(await preview("bob", { code: "OLD999" })).toMatchObject({ groupName: "Famille Martin" });
   });
 
   it("espace sans emoji : repli sur la copie du code", async () => {
-    store.set("groups/g1", { name: "Famille Martin", memberIds: ["owner"] });
+    store.set("groups/g1", { name: "Famille Martin", memberIds: ["owner"], inviteCode: "ABC123" });
     expect(await preview("bob", { code: "ABC123" })).toMatchObject({ groupEmoji: "🏠" });
+  });
+
+  it("code périmé (ce n'est plus celui de l'espace) → rien n'est révélé", async () => {
+    store.set("invite_codes/OLD999", { groupId: "g1", groupName: "Ancien nom" });
+    expect(await preview("bob", { code: "OLD999" })).toEqual({ groupId: null, groupName: null, groupEmoji: null });
   });
 
   it("code inconnu ou espace supprimé → groupId null", async () => {

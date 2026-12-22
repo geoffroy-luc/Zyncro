@@ -2,6 +2,7 @@ import { logger } from "firebase-functions";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { db } from "../shared/firebase";
 import { asString } from "../shared/guards";
+import { isCurrentInviteCode } from "../shared/inviteCodes";
 import { paths } from "../shared/paths";
 import { consumeAttempt } from "../shared/rateLimit";
 
@@ -53,6 +54,10 @@ export const getInvitePreview = onCall<PreviewRequest | null, Promise<PreviewRes
       return NONE;
     }
     const group = groupDoc.data();
+    if (!isCurrentInviteCode(group, code)) {
+      logger.info("[getInvitePreview] code périmé", { groupId });
+      return NONE;
+    }
     return {
       groupId,
       groupName: asString(group?.name) ?? asString(invite?.groupName) ?? null,

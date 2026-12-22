@@ -95,6 +95,16 @@ const db = {
     const tx = {
       get: (ref: DocRef) => ref.get(),
       set: (ref: DocRef, data: Data) => writes.push(() => store.set(ref.path, resolve(undefined, data))),
+      update: (ref: DocRef, data: Data) =>
+        writes.push(() => {
+          if (!store.has(ref.path)) throw new Error(`NOT_FOUND ${ref.path}`);
+          store.set(ref.path, resolve(store.get(ref.path), data));
+        }),
+      delete: (ref: DocRef) =>
+        writes.push(() => {
+          store.delete(ref.path);
+          deleted.push(ref.path);
+        }),
     };
     const result = await fn(tx);
     for (const w of writes) w();

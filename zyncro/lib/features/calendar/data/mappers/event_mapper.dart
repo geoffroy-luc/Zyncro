@@ -40,7 +40,7 @@ abstract final class EventMapper {
               map[EventFields.recurrence] as Map<String, dynamic>,
             )
           : null,
-      participantIds: FirestoreCodec.stringList(
+      participantIds: FirestoreCodec.lenientStringList(
         map[EventFields.participantIds],
       ),
     );

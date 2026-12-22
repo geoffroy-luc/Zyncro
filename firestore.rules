@@ -72,6 +72,18 @@ service cloud.firestore {
         || (data.get(key, null) is map && data.get(key, {}).size() <= maxSize);
     }
 
+    // Règle de répétition (événements et dépenses) : valeurs lues par
+    // RecurrenceRuleMapper, inchangées depuis la v1.0.15.
+    function optRecurrence(data) {
+      let r = data.get('recurrence', null);
+      return r == null
+        || (r is map
+            && r.get('frequency', '') in ['daily', 'weekly', 'monthly', 'yearly']
+            && r.get('endType', 'forever') in ['forever', 'count', 'until']
+            && (r.get('count', null) == null || r.get('count', null) is int)
+            && optTimestamp(r, 'until'));
+    }
+
     // ── App config (version check) ──────────────────────────────────────────
     // Public read so the update check works before authentication.
     // Write is restricted to Admin SDK only (no client write allowed).
@@ -90,6 +102,9 @@ service cloud.firestore {
     // list : INTERDIT (sinon énumération de tous les groupes).
     // create / delete : réservé aux membres du groupe visé. existsAfter couvre
     // le batch de création de groupe (groupe + membre + code dans le même commit).
+    // Le code doit être celui du groupe après le batch (création de groupe,
+    // régénération) : sinon un membre créait un code caché et revenait avec
+    // après son exclusion.
     // update : interdit (une collision de code fait échouer la création).
     match /invite_codes/{code} {
       allow get: if isSignedIn();
@@ -97,7 +112,8 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly(['groupId', 'groupName', 'groupEmoji'])
         && request.resource.data.groupId is string
-        && existsAfter(memberPath(request.resource.data.groupId, uid()));
+        && existsAfter(memberPath(request.resource.data.groupId, uid()))
+        && getAfter(groupPath(request.resource.data.groupId)).data.inviteCode == code;
       allow delete: if isSignedIn()
         && exists(memberPath(resource.data.groupId, uid()));
     }
@@ -210,19 +226,23 @@ service cloud.firestore {
 
         // Types des champs du document membre : un pseudo au mauvais type
         // rendait le membre invisible (ignoré à la lecture) tout en lui
-        // laissant l'accès. `uid` ne change jamais.
+        // laissant l'accès. `uid` ne change jamais. `joinedAt` n'accepte que
+        // l'heure du serveur : l'ancienneté départagera les héritiers d'un
+        // groupe, personne ne doit pouvoir se vieillir (la v1.1.3 la réécrit
+        // ainsi quand un membre re-rejoint son groupe).
         function validMemberFields() {
           let data = request.resource.data;
           let keys = keysToCheck();
           return (resource == null || !('uid' in keys))
+            && ((resource != null && !('joinedAt' in keys))
+                || data.get('joinedAt', null) == request.time)
             && (!('displayName' in keys)
                 || (data.displayName is string && data.displayName.size() <= 50))
             && (!('role' in keys) || data.get('role', '') in ['owner', 'member'])
             && (!('photoUrl' in keys) || optString(data, 'photoUrl', 2048))
             && (!('showProfilePhoto' in keys) || optBool(data, 'showProfilePhoto'))
             && (!('lastReadMessageId' in keys) || optString(data, 'lastReadMessageId', 1500))
-            && (!('lastReadAt' in keys) || optTimestamp(data, 'lastReadAt'))
-            && (!('joinedAt' in keys) || optTimestamp(data, 'joinedAt'));
+            && (!('lastReadAt' in keys) || optTimestamp(data, 'lastReadAt'));
         }
 
         allow read: if isGroupMember(groupId);
@@ -308,6 +328,9 @@ service cloud.firestore {
       // ── Validation commune des documents métier ───────────────────────────
       // Champs que l'app caste strictement à la lecture : un document invalide
       // ferait planter l'onglet de tous les membres (BUGS_FOUND D1).
+      // Champs facultatifs (`valid…Options`) : un mauvais type rend le document
+      // illisible, donc ignoré par l'app — une suppression déguisée. Seules les
+      // clés modifiées sont contrôlées.
       function createdBySelfInGroup() {
         return request.resource.data.createdBy == uid()
           && request.resource.data.groupId == groupId;
@@ -336,9 +359,25 @@ service cloud.firestore {
             && data.createdAt is timestamp;
         }
 
+        function validExpenseOptions() {
+          let data = request.resource.data;
+          let keys = keysToCheck();
+          return (!('category' in keys) || optString(data, 'category', 200))
+            && (!('paidByName' in keys) || optString(data, 'paidByName', 200))
+            && (!('updatedBy' in keys) || optString(data, 'updatedBy', 200))
+            && (!('settled' in keys) || optBool(data, 'settled'))
+            && (!('expenseType' in keys)
+                || data.get('expenseType', 'expense') in ['expense', 'reimbursement'])
+            && (!('splitType' in keys)
+                || data.get('splitType', 'equal') in ['equal', 'amount', 'percentage'])
+            && (!('recurrence' in keys) || optRecurrence(data));
+        }
+
         allow read: if isGroupMember(groupId);
-        allow create: if isGroupMember(groupId) && createdBySelfInGroup() && validExpense();
-        allow update: if isGroupMember(groupId) && ownershipUnchanged() && validExpense();
+        allow create: if isGroupMember(groupId) && createdBySelfInGroup()
+          && validExpense() && validExpenseOptions();
+        allow update: if isGroupMember(groupId) && ownershipUnchanged()
+          && validExpense() && validExpenseOptions();
         allow delete: if isGroupMember(groupId);
       }
 
@@ -352,9 +391,24 @@ service cloud.firestore {
             && data.createdAt is timestamp;
         }
 
+        function validEventOptions() {
+          let data = request.resource.data;
+          let keys = keysToCheck();
+          return (!('description' in keys) || optString(data, 'description', 100000))
+            && (!('location' in keys) || optString(data, 'location', 5000))
+            && (!('color' in keys) || optString(data, 'color', 32))
+            && (!('creatorName' in keys) || optString(data, 'creatorName', 200))
+            && (!('updatedBy' in keys) || optString(data, 'updatedBy', 200))
+            && (!('endDate' in keys) || optTimestamp(data, 'endDate'))
+            && (!('participantIds' in keys) || optList(data, 'participantIds', 500))
+            && (!('recurrence' in keys) || optRecurrence(data));
+        }
+
         allow read: if isGroupMember(groupId);
-        allow create: if isGroupMember(groupId) && createdBySelfInGroup() && validEvent();
-        allow update: if isGroupMember(groupId) && ownershipUnchanged() && validEvent();
+        allow create: if isGroupMember(groupId) && createdBySelfInGroup()
+          && validEvent() && validEventOptions();
+        allow update: if isGroupMember(groupId) && ownershipUnchanged()
+          && validEvent() && validEventOptions();
         allow delete: if isGroupMember(groupId);
       }
 
@@ -369,9 +423,21 @@ service cloud.firestore {
             && data.updatedAt is timestamp;
         }
 
+        function validNoteOptions() {
+          let data = request.resource.data;
+          let keys = keysToCheck();
+          return (!('color' in keys) || optString(data, 'color', 32))
+            && (!('updatedBy' in keys) || optString(data, 'updatedBy', 200))
+            && (!('isPinned' in keys) || optBool(data, 'isPinned'))
+            && (!('isChecklist' in keys) || optBool(data, 'isChecklist'))
+            && (!('checklist' in keys) || optList(data, 'checklist', 5000));
+        }
+
         allow read: if isGroupMember(groupId);
-        allow create: if isGroupMember(groupId) && createdBySelfInGroup() && validNote();
-        allow update: if isGroupMember(groupId) && ownershipUnchanged() && validNote();
+        allow create: if isGroupMember(groupId) && createdBySelfInGroup()
+          && validNote() && validNoteOptions();
+        allow update: if isGroupMember(groupId) && ownershipUnchanged()
+          && validNote() && validNoteOptions();
         allow delete: if isGroupMember(groupId);
       }
 
